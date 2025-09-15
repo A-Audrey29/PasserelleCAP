@@ -54,8 +54,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post('/api/auth/login', validateRequest(loginSchema), async (req, res) => {
     try {
       const { email, password } = req.validatedData;
+
       const user = await authenticateUser(email, password);
-      
       if (!user) {
         return res.status(401).json({ message: 'Email ou mot de passe incorrect' });
       }
@@ -70,7 +70,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
           firstName: user.firstName,
           lastName: user.lastName,
           role: user.role,
-
           orgId: user.orgId
         }
       });

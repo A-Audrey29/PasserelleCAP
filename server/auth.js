@@ -19,7 +19,7 @@ export function generateToken(user) {
       userId: user.id, 
       email: user.email, 
       role: user.role,
-      epsiId: user.epsiId,
+      // epsiId: user.epsiId,
       orgId: user.orgId
     },
     JWT_SECRET,
