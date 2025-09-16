@@ -22,23 +22,41 @@ class EmailService {
   private transporter: nodemailer.Transporter;
 
   constructor() {
-    const host = process.env.SMTP_HOST || 'smtp.ethereal.email';
-    const port = Number(process.env.SMTP_PORT ?? 587);
-    const user = process.env.SMTP_USER || process.env.SMTP_USERNAME;
-    const pass = process.env.SMTP_PASS || process.env.SMTP_PASSWORD;
+    let transportOptions: nodemailer.TransportOptions;
 
-    this.transporter = nodemailer.createTransport({
-      host,
-      port,
-      secure: port === 465,
-      auth: user && pass ? { user, pass } : undefined,
-      connectionTimeout: 10000,
-      greetingTimeout: 10000,
-      socketTimeout: 15000,
-    });
+    // Logique pour basculer entre la configuration de développement (MailHog) et de production.
+    if (process.env.NODE_ENV === 'development') {
+      // --- Configuration pour MailHog en développement ---
+      console.log('[mail] Using MailHog for development email capture.');
+      transportOptions = {
+        host: 'localhost',
+        port: 1025,
+        secure: false, // MailHog n'utilise pas TLS
+        // Pas d'authentification nécessaire pour MailHog
+      };
+    } else {
+      // --- Configuration pour la production (comportement actuel) ---
+      const host = process.env.SMTP_HOST || 'smtp.ethereal.email';
+      const port = Number(process.env.SMTP_PORT ?? 587);
+      const user = process.env.SMTP_USER || process.env.SMTP_USERNAME;
+      const pass = process.env.SMTP_PASS || process.env.SMTP_PASSWORD;
 
+      transportOptions = {
+        host,
+        port,
+        secure: port === 465,
+        auth: user && pass ? { user, pass } : undefined,
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+        socketTimeout: 15000,
+      };
+    }
+
+    this.transporter = nodemailer.createTransport(transportOptions);
+
+    // La vérification de la connexion reste utile dans les deux cas.
     this.transporter.verify().then(
-      () => console.log(`[mail] SMTP OK → ${host}:${port}`),
+      () => console.log(`[mail] SMTP connection verified successfully.`),
       (err) => console.warn('[mail] SMTP verify failed:', err?.message ?? err)
     );
   }
