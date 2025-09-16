@@ -1,4 +1,5 @@
 import {
+  roleEnum, // Ajout de l'import pour le type ENUM des rôles
   epcis, users, organizations, workshopObjectives, workshops,
   ficheNavettes, auditLogs, comments,
   type Epci, type InsertEpci, type User, type InsertUser, type Organization,
@@ -121,8 +122,16 @@ export class DatabaseStorage implements IStorage {
     return await db.select().from(users).orderBy(asc(users.lastName));
   }
 
-  async getUsersByRole(role: string): Promise<User[]> {
-    return await db.select().from(users).where(eq(users.role, role as any));
+  /**
+   * Récupère les utilisateurs par rôle de manière type-safe.
+   * @param role Le rôle à rechercher (doit être une des valeurs de l'énumération).
+   * @returns Une promesse résolue avec un tableau d'utilisateurs.
+   */
+  async getUsersByRole(role: (typeof roleEnum.enumValues)[number]): Promise<User[]> {
+    // La requête est maintenant type-safe, sans l'assertion 'as any'.
+    // Drizzle peut ainsi construire la bonne requête SQL pour interroger la colonne ENUM.
+    const result = await db.select().from(users).where(eq(users.role, role));
+    return result;
   }
 
   async deleteUser(id: string): Promise<void> {

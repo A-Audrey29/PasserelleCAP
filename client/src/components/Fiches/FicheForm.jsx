@@ -50,6 +50,7 @@ export default function FicheForm({
 
   // Multi-step form state
   const [currentStep, setCurrentStep] = useState(0);
+  const [validationErrors, setValidationErrors] = useState({});
   const [isReferentEditable, setIsReferentEditable] = useState(false);
   const [draftSaved, setDraftSaved] = useState(false);
 
@@ -220,8 +221,18 @@ export default function FicheForm({
 
   // Handle référent data validation
   const handleValidateReferent = () => {
-    setCurrentStep(1);
-    setIsReferentEditable(false);
+    // Appelle la fonction de validation et ne continue que si elle retourne 'true'
+    if (validateReferentStep()) {
+      setCurrentStep(1);
+      setIsReferentEditable(false);
+    } else {
+      // Affiche une notification si la validation échoue
+      toast({
+        title: "Champs invalides",
+        description: "Veuillez remplir tous les champs obligatoires de l'onglet Référent.",
+        variant: "destructive",
+      });
+    }
   };
 
   const handleModifyReferent = () => {
@@ -262,6 +273,7 @@ export default function FicheForm({
   };
 
   const validateFamilyStep = () => {
+    const errors = {};
     const {
       mother,
       father,
@@ -273,69 +285,52 @@ export default function FicheForm({
       telephonePortable,
     } = formData.family;
 
-    // Au moins un des trois (mère, père, tiers) doit être rempli
-    const hasParentInfo = Boolean(
-      (mother || "").trim() || (father || "").trim() || (tiers || "").trim(),
-    );
+    // Règle 1: Au moins un parent/tiers
+    const hasParentInfo = (mother || "").trim() || (father || "").trim() || (tiers || "").trim();
     if (!hasParentInfo) {
-      toast({
-        title: "Erreur de validation",
-        description:
-          "Veuillez renseigner au moins l'un des champs : Mère, Père ou Tiers",
-        variant: "destructive",
-      });
-      return false;
+      errors.parentInfo = true; // Erreur générale pour le groupe
     }
 
-    // Si tiers est rempli, le lien avec les enfants est obligatoire
-    if ((tiers?.trim?.() || "") && !(lienAvecEnfants?.trim?.() || "")) {
-      toast({
-        title: "Erreur de validation",
-        description:
-          "Le champ 'Lien avec l'enfant (les enfants)' est obligatoire lorsque 'Tiers' est renseigné",
-        variant: "destructive",
-      });
-      return false;
+    // Règle 2: Lien obligatoire si Tiers est rempli
+    if ((tiers || "").trim() && !(lienAvecEnfants || "").trim()) {
+      errors.lienAvecEnfants = true;
     }
 
-    // Champs obligatoires
+    // Règle 3: Autorité parentale
     if (!autoriteParentale) {
+      errors.autoriteParentale = true;
+    }
+
+    // Règle 4: Situation familiale
+    if (!(situationFamiliale || "").trim()) {
+      errors.situationFamiliale = true;
+    }
+
+    // Règle 5: Situation socio-pro
+    if (!(situationSocioProfessionnelle || "").trim()) {
+      errors.situationSocioProfessionnelle = true;
+    }
+
+    // Règle 6: Téléphone portable
+    if (!(telephonePortable || "").trim()) {
+      errors.telephonePortable = true;
+    }
+
+    // Met à jour l'état avec toutes les erreurs trouvées
+    setValidationErrors(errors);
+
+    // Si l'objet errors n'est pas vide, affiche une seule notification générique
+    if (Object.keys(errors).length > 0) {
       toast({
-        title: "Erreur de validation",
-        description: "Veuillez sélectionner l'autorité parentale",
+        title: "Champs invalides",
+        description: "Veuillez corriger les champs en surbrillance.",
         variant: "destructive",
       });
       return false;
     }
 
-    if (!(situationFamiliale?.trim?.() || "")) {
-      toast({
-        title: "Erreur de validation",
-        description: "Le champ 'Situation familiale' est obligatoire",
-        variant: "destructive",
-      });
-      return false;
-    }
-
-    if (!(situationSocioProfessionnelle?.trim?.() || "")) {
-      toast({
-        title: "Erreur de validation",
-        description:
-          "Le champ 'Situation socio-professionnelle' est obligatoire",
-        variant: "destructive",
-      });
-      return false;
-    }
-
-    if (!(telephonePortable?.trim?.() || "")) {
-      toast({
-        title: "Erreur de validation",
-        description: "Le champ 'Téléphone portable' est obligatoire",
-        variant: "destructive",
-      });
-      return false;
-    }
-
+    // Si tout est bon, on vide les erreurs et on retourne true
+    setValidationErrors({});
     return true;
   };
 
@@ -776,7 +771,7 @@ export default function FicheForm({
       </h2>
 
       <div className={styles.formSection}>
-        <div className={styles.formGrid}>
+        <div className={`${styles.formGrid} ${validationErrors.parentInfo ? styles.fieldError : ''}`}>
           <div className={styles.formField}>
             <label className={styles.fieldLabel} htmlFor="family-mother">
               Mère
@@ -830,7 +825,7 @@ export default function FicheForm({
             <input
               id="family-lien"
               type="text"
-              className={styles.fieldInput}
+              className={`${styles.fieldInput} ${validationErrors.lienAvecEnfants ? styles.fieldError : ''}`}
               value={formData.family.lienAvecEnfants}
               onChange={(e) =>
                 updateFamilyField("lienAvecEnfants", e.target.value)
@@ -847,7 +842,7 @@ export default function FicheForm({
           </label>
           <select
             id="family-autorite"
-            className={styles.fieldSelect}
+            className={`${styles.fieldSelect} ${validationErrors.autoriteParentale ? styles.fieldError : ''}`}
             value={formData.family.autoriteParentale}
             onChange={(e) =>
               updateFamilyField("autoriteParentale", e.target.value)
@@ -868,7 +863,7 @@ export default function FicheForm({
           <input
             id="family-situation"
             type="text"
-            className={styles.fieldInput}
+            className={`${styles.fieldInput} ${validationErrors.situationFamiliale ? styles.fieldError : ''}`}
             value={formData.family.situationFamiliale}
             onChange={(e) =>
               updateFamilyField("situationFamiliale", e.target.value)
@@ -885,7 +880,7 @@ export default function FicheForm({
           <input
             id="family-socio"
             type="text"
-            className={styles.fieldInput}
+            className={`${styles.fieldInput} ${validationErrors.situationSocioProfessionnelle ? styles.fieldError : ''}`}
             value={formData.family.situationSocioProfessionnelle}
             onChange={(e) =>
               updateFamilyField("situationSocioProfessionnelle", e.target.value)
@@ -918,7 +913,7 @@ export default function FicheForm({
             <input
               id="family-mobile"
               type="tel"
-              className={styles.fieldInput}
+              className={`${styles.fieldInput} ${validationErrors.telephonePortable ? styles.fieldError : ''}`}
               value={formData.family.telephonePortable}
               onChange={(e) =>
                 updateFamilyField("telephonePortable", e.target.value)

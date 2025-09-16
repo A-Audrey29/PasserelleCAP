@@ -1,6 +1,12 @@
 import nodemailer from 'nodemailer';
 import { promises as fs } from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
+
+// --- Définition de __dirname compatible avec les modules ES ---
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+// --- Fin de la définition ---
 
 // Interfaces pour les données dynamiques des e-mails
 interface FicheData {
@@ -216,7 +222,7 @@ class EmailService {
    * @private
    */
   private async getTemplateContent(templateName: string): Promise<{ subject: string; html: string; text: string }> {
-    const templatePath = path.join(__dirname, '..', 'templates', templateName);
+    const templatePath = path.join(__dirname, '..', '..', 'templates', templateName); // Chemin corrigé
     try {
       const subject = await fs.readFile(path.join(templatePath, 'subject.txt'), 'utf-8');
       const html = await fs.readFile(path.join(templatePath, 'body.html'), 'utf-8');
