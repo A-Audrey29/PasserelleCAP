@@ -121,6 +121,10 @@ export class DatabaseStorage implements IStorage {
     return await db.select().from(users).orderBy(asc(users.lastName));
   }
 
+  async getUsersByRole(role: string): Promise<User[]> {
+    return await db.select().from(users).where(eq(users.role, role as any));
+  }
+
   async deleteUser(id: string): Promise<void> {
     await db.delete(users).where(eq(users.id, id));
   }
