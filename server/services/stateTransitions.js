@@ -59,21 +59,35 @@ export async function transitionFicheState(ficheId, newState, userId, metadata =
   });
 
   // --- Orchestration des Notifications par E-mail ---
-  // Encapsulé dans un try/catch pour ne pas bloquer la transition en cas d'échec de l'envoi.
+  // Enveloppé dans un try/catch pour garantir que l'API répond succès
+  // même si l'envoi d'e-mail échoue.
   try {
-    const actor = user; // L'utilisateur qui effectue l'action
+    const actor = user; // L'utilisateur qui a déclenché la transition
 
     switch (newState) {
+      case 'DRAFT': {
+        // Gère le cas d'un refus par le CD, retournant la fiche à l'émetteur.
+        if (fiche.state === 'SUBMITTED_TO_CD') {
+          const recipient = await storage.getUser(updatedFiche.emitterId);
+          if (recipient) {
+            await emailService.sendFicheRejectedByCdNotification({
+              fiche: updatedFiche,
+              recipient: recipient,
+              rejectionReason: metadata.rejectionReason || 'Non spécifié'
+            });
+          }
+        }
+        break;
+      }
+
       case 'SUBMITTED_TO_CD': {
         // Notifier tous les utilisateurs avec le rôle 'CD'
         const recipients = await storage.getUsersByRole('CD');
-        if (recipients.length > 0) {
-          await emailService.sendFicheSubmittedToCdNotification({ 
-            fiche: updatedFiche, 
-            emitter: actor, 
-            recipients 
-          });
-        }
+        await emailService.sendFicheSubmittedToCdNotification({ 
+          fiche: updatedFiche, 
+          emitter: actor, 
+          recipients 
+        });
         break;
       }
 
@@ -82,13 +96,11 @@ export async function transitionFicheState(ficheId, newState, userId, metadata =
         const fevesUsers = await storage.getUsersByRole('SUIVI_PROJETS');
         const relEvsUsers = await storage.getUsersByRole('RELATIONS_EVS');
         const recipients = [...fevesUsers, ...relEvsUsers];
-        if (recipients.length > 0) {
-          await emailService.sendFicheValidatedByCdNotification({ 
-            fiche: updatedFiche, 
-            validator: actor, 
-            recipients 
-          });
-        }
+        await emailService.sendFicheValidatedByCdNotification({ 
+          fiche: updatedFiche, 
+          validator: actor, 
+          recipients 
+        });
         break;
       }
 
@@ -96,23 +108,57 @@ export async function transitionFicheState(ficheId, newState, userId, metadata =
         // Notifier l'organisation EVS/CS qui a été assignée
         if (metadata.assignedOrgId) {
           const assignedOrg = await storage.getOrganization(metadata.assignedOrgId);
-          if (assignedOrg && assignedOrg.contactEmail) {
+          if (assignedOrg) {
             await emailService.sendEvsAssignmentNotification({
-              contactEmail: assignedOrg.contactEmail,
-              contactName: assignedOrg.contactName,
-              orgName: assignedOrg.name,
-              ficheId: updatedFiche.id,
+              fiche: updatedFiche,
+              assignedOrg: assignedOrg,
             });
           }
         }
         break;
       }
 
-      // TODO: Ajouter d'autres cas de notification ici (ex: ACCEPTED_EVS, EVS_REJECTED)
+      case 'CONTRACT_SIGNED': {
+        // Notifier le CD que le contrat est signé pour initier le paiement
+        const recipients = await storage.getUsersByRole('CD');
+        await emailService.sendContractSignedNotification({ 
+          fiche: updatedFiche, 
+          recipients 
+        });
+        break;
+      }
+
+      case 'ACTIVITY_DONE': {
+        // Notifier FEVES que l'activité est terminée pour planifier le contrôle
+        const recipients = await storage.getUsersByRole('RELATIONS_EVS');
+        await emailService.sendActivityDoneNotification({ 
+          fiche: updatedFiche, 
+          recipients 
+        });
+        break;
+      }
+
+      case 'FIELD_CHECK_DONE': {
+        // Notifier le CD pour le paiement final ET FEVES pour la clôture
+        const cdRecipients = await storage.getUsersByRole('CD');
+        await emailService.sendFieldCheckDoneToCdNotification({ 
+          fiche: updatedFiche, 
+          recipients: cdRecipients 
+        });
+
+        const fevesRecipients = await storage.getUsersByRole('RELATIONS_EVS');
+        await emailService.sendFieldCheckDoneToFevesNotification({ 
+          fiche: updatedFiche, 
+          recipients: fevesRecipients 
+        });
+        break;
+      }
+
+      // TODO: Implémenter les notifications pour les autres transitions (ex: ACCEPTED_EVS)
     }
   } catch (error) {
-    // Enregistrer l'erreur sans interrompre le flux principal
-    console.error(`[Notification System] Failed to send email for transition to ${newState} on fiche ${ficheId}:`, error);
+    // Enregistrer l'erreur pour le débogage, sans interrompre le flux principal.
+    console.error(`[Notification Orchestrator] Failed to send email for transition to ${newState} on fiche ${ficheId}:`, error);
   }
   // --- Fin de l'Orchestration ---
 

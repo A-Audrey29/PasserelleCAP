@@ -1,0 +1,5 @@
+Bonjour {{orgName}},
+
+Une nouvelle fiche navette, référence {{ficheRef}}, vous a été assignée.
+
+Vous pouvez la consulter et l'accepter depuis votre espace sur la plateforme : {{lienFiche}}

@@ -1,0 +1,6 @@
+Bonjour,
+
+Le contrôle terrain pour la fiche navette {{ficheRef}} a été validé.
+La fiche est maintenant prête à être clôturée.
+
+Lien vers la fiche : {{ficheLink}}

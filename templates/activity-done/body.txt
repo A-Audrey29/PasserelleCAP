@@ -1,0 +1,6 @@
+Bonjour,
+
+L'activité d'accompagnement pour la fiche navette {{ficheRef}} a été marquée comme terminée.
+La planification du contrôle terrain peut maintenant commencer.
+
+Lien vers la fiche : {{ficheLink}}

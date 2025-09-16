@@ -1,0 +1,5 @@
+Bonjour,
+
+La fiche navette {{ficheRef}} a été validée par {{validatorName}} (CD) et est maintenant en attente d'assignation.
+
+Vous pouvez la consulter sur la plateforme : {{lienFiche}}

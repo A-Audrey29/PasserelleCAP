@@ -1,0 +1,5 @@
+Bonjour,
+
+La fiche navette {{ficheRef}} a été soumise pour validation par {{emitterName}}.
+
+Vous pouvez la consulter sur la plateforme via le lien suivant : {{lienFiche}}

@@ -1,0 +1,7 @@
+Bonjour,
+
+Votre fiche navette {{ficheRef}} a été retournée à l'état de brouillon par le Conseil Départemental pour la raison suivante :
+
+"{{rejectionReason}}"
+
+Veuillez apporter les modifications nécessaires avant de la soumettre à nouveau. Vous pouvez y accéder ici : {{ficheLink}}

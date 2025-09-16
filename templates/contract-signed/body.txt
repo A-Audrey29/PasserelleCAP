@@ -1,0 +1,6 @@
+Bonjour,
+
+Le contrat d'engagement pour la fiche navette {{ficheRef}} a été signé.
+Le paiement de l'acompte peut maintenant être initié.
+
+Lien vers la fiche : {{ficheLink}}
