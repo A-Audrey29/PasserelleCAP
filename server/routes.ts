@@ -504,6 +504,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Route pour récupérer les organisations par ID d'EPCI
+  // GET /api/organizations/by-epci/:epciId
+  app.get('/api/organizations/by-epci/:epciId', requireAuth, async (req, res) => {
+    try {
+      const { epciId } = req.params; // Récupère l'epciId depuis les paramètres de l'URL
+      // Utilise la fonction existante du service storage pour filtrer par epciId
+      const orgs = await storage.getOrganizationsByEpci(epciId); 
+      res.json(orgs); // Renvoie la liste des organisations au format JSON
+    } catch (error) {
+      console.error('Erreur lors de la récupération des organisations par EPCI :', error);
+      res.status(500).json({ message: 'Erreur interne du serveur lors de la récupération des organisations par EPCI.' });
+    }
+  });
+
   app.get('/api/organizations', requireAuth, async (req, res) => {
     try {
       const organizations = await storage.getAllOrganizations();
