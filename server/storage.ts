@@ -150,7 +150,20 @@ export class DatabaseStorage implements IStorage {
     }
 
   async getOrganizationsByEpci(epciId: string): Promise<Organization[]> {
-    return await db.select().from(organizations).where(eq(organizations.epciId, epciId)).orderBy(asc(organizations.name));
+    console.log(`[DEBUG] getOrganizationsByEpci - Reçu epciId: ${epciId}`);
+    const orgs = await db.select({
+        orgId: organizations.orgId,
+        name: organizations.name,
+        contact: organizations.contact,
+        contactName: organizations.contactName,
+        contactEmail: organizations.contactEmail,
+        contactPhone: organizations.contactPhone,
+        epci: organizations.epci,
+        epciId: organizations.epciId,
+        createdAt: organizations.createdAt,
+    }).from(organizations).where(eq(organizations.epciId, epciId)).orderBy(asc(organizations.name));
+    console.log(`[DEBUG] Organisations trouvées pour ${epciId} : ${orgs.length}`);
+    return orgs as any;
   }
 
   async createOrganization(insertOrg: InsertOrganization): Promise<Organization> {

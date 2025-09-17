@@ -91,7 +91,9 @@ export default function FicheDetail({ ficheId }) {
 
   // Query for organizations by selected EPCI
   const { data: epciOrganizations = [] } = useQuery({
-    queryKey: ['/api/epcis', selectedEpciId, 'organizations'],
+    // Utilise la nouvelle API pour récupérer les organisations par EPCI
+    queryKey: ['organizationsByEpci', selectedEpciId], // Nouvelle clé de requête
+    queryFn: async () => apiRequest('GET', `/api/organizations/by-epci/${selectedEpciId}`), // Appel à la nouvelle API
     enabled: !!selectedEpciId && (user?.user?.role === 'RELATIONS_EVS' || user?.role === 'RELATIONS_EVS') && fiche?.state === 'SUBMITTED_TO_FEVES'
   });
 
@@ -234,7 +236,7 @@ export default function FicheDetail({ ficheId }) {
   const handleEvsAction = async (action) => {
     try {
       if (action === 'accept') {
-        await transitionMutation.mutateAsync({ 
+        await transitionMutation.mutateAsync({
           newState: 'ACCEPTED_EVS',
           metadata: {
             acceptedBy: user?.id,
@@ -247,7 +249,7 @@ export default function FicheDetail({ ficheId }) {
           variant: "default"
         });
       } else if (action === 'refuse') {
-        await transitionMutation.mutateAsync({ 
+        await transitionMutation.mutateAsync({
           newState: 'SUBMITTED_TO_FEVES',
           metadata: {
             refusedBy: user?.id,
@@ -273,7 +275,7 @@ export default function FicheDetail({ ficheId }) {
   const handleContractVerification = async (action) => {
     try {
       if (action === 'validate') {
-        await transitionMutation.mutateAsync({ 
+        await transitionMutation.mutateAsync({
           newState: 'CONTRACT_SIGNED',
           metadata: {
             contractSigned: true,
@@ -288,7 +290,7 @@ export default function FicheDetail({ ficheId }) {
           variant: "default"
         });
       } else if (action === 'archive') {
-        await transitionMutation.mutateAsync({ 
+        await transitionMutation.mutateAsync({
           newState: 'ARCHIVED',
           metadata: {
             archivedBy: user?.id,
@@ -314,7 +316,7 @@ export default function FicheDetail({ ficheId }) {
   // Activity completion for EVS_CS
   const handleActivityCompletion = async () => {
     try {
-      await transitionMutation.mutateAsync({ 
+      await transitionMutation.mutateAsync({
         newState: 'FIELD_CHECK_SCHEDULED',
         metadata: {
           activityCompleted: true,
@@ -339,7 +341,7 @@ export default function FicheDetail({ ficheId }) {
   // Field check completion for RELATIONS_EVS
   const handleFieldCheckCompletion = async () => {
     try {
-      await transitionMutation.mutateAsync({ 
+      await transitionMutation.mutateAsync({
         newState: 'FIELD_CHECK_DONE',
         metadata: {
           fieldCheckCompleted: true,
@@ -364,7 +366,7 @@ export default function FicheDetail({ ficheId }) {
   // Final verification completion for RELATIONS_EVS
   const handleFinalVerificationCompletion = async () => {
     try {
-      await transitionMutation.mutateAsync({ 
+      await transitionMutation.mutateAsync({
         newState: 'CLOSED',
         metadata: {
           finalReportSent: true,
@@ -399,11 +401,11 @@ export default function FicheDetail({ ficheId }) {
     }
 
     try {
-      const selectedOrg = epciOrganizations.find(org => org.id === selectedEvscsId);
+      const selectedOrg = epciOrganizations.find(org => org.orgId === selectedEvscsId);
       
       if (action === 'validate') {
         // Advance to next state and send notification to EVS/CS
-        await transitionMutation.mutateAsync({ 
+        await transitionMutation.mutateAsync({
           newState: 'ASSIGNED_EVS',
           metadata: {
             assignedOrgId: selectedEvscsId,
@@ -424,13 +426,13 @@ export default function FicheDetail({ ficheId }) {
         
         toast({
           title: "Fiche transmise",
-          description: `La fiche a été transmise à ${selectedOrg?.name}. Un email de notification a été envoyé.`,
+          description: `La fiche a été transmise à ${selectedOrg?.name}. Un email de notification a été envoyé.`, 
           variant: "default"
         });
         
       } else if (action === 'return') {
         // Return to draft and notify EMETTEUR
-        await transitionMutation.mutateAsync({ 
+        await transitionMutation.mutateAsync({
           newState: 'DRAFT',
           metadata: {
             returnedBy: user?.id,
@@ -454,7 +456,7 @@ export default function FicheDetail({ ficheId }) {
         
       } else if (action === 'archive') {
         // Archive the fiche
-        await transitionMutation.mutateAsync({ 
+        await transitionMutation.mutateAsync({
           newState: 'ARCHIVED',
           metadata: {
             archivedBy: user?.id,
@@ -490,7 +492,7 @@ export default function FicheDetail({ ficheId }) {
     }
 
     try {
-      await transitionMutation.mutateAsync({ 
+      await transitionMutation.mutateAsync({
         newState: 'ARCHIVED',
         metadata: {
           archivedBy: user?.user?.id || user?.id,
@@ -1021,7 +1023,8 @@ export default function FicheDetail({ ficheId }) {
                   <span className={styles.validationCheck}>✓</span>
                   <span>
                     {fiche.emitter?.firstName} {fiche.emitter?.lastName} 
-                    {fiche.emitter?.structure && ` (${fiche.emitter.structure})`} a validé et transmis cette fiche
+                    {fiche.emitter?.structure && ` (${fiche.emitter.structure})`}
+                    {' '}a validé et transmis cette fiche
                   </span>
                 </div>
                 
@@ -1101,7 +1104,7 @@ export default function FicheDetail({ ficheId }) {
                       data-testid="checkbox-contract-signed"
                     />
                     <span className={styles.checkboxLabel}>
-                      Est-ce que le contrat a été signé par l'organisme assigné (EVS/CS) ?
+                      Est-ce que le contrat a été signé par l\'organisme assigné (EVS/CS) ?
                     </span>
                   </label>
                   
@@ -1114,7 +1117,7 @@ export default function FicheDetail({ ficheId }) {
                       data-testid="checkbox-funds-transferred"
                     />
                     <span className={styles.checkboxLabel}>
-                      Est-ce que 70% des fonds ont été transférés à l'organisme assigné ?
+                      Est-ce que 70% des fonds ont été transférés à l\'organisme assigné ?
                       {totalAmount > 0 && (
                         <span className={styles.amountInfo}>
                           {' '}(70% du budget est {formatCurrency(totalAmount * 0.7 || 0)})
@@ -1163,7 +1166,7 @@ export default function FicheDetail({ ficheId }) {
            (user?.user?.orgId === fiche.assignedOrgId || user?.orgId === fiche.assignedOrgId) && (
             <div className={styles.card}>
               <h2 className={styles.cardTitle}>
-                Validation de l'activité
+                Validation de l\'activité
               </h2>
               
               <div className={styles.activityVerification}>
@@ -1178,7 +1181,7 @@ export default function FicheDetail({ ficheId }) {
                         data-testid="checkbox-activity-completed"
                       />
                       <span className={styles.checkboxText}>
-                        L'activité a été effectuée
+                        L\'activité a été effectuée
                       </span>
                     </label>
                   </div>
@@ -1200,7 +1203,7 @@ export default function FicheDetail({ ficheId }) {
                 {!activityCompleted && (
                   <div className={styles.validationNote}>
                     <p className={styles.noteText}>
-                      Vous devez confirmer que l'activité a été effectuée pour pouvoir valider.
+                      Vous devez confirmer que l\'activité a été effectuée pour pouvoir valider.
                     </p>
                   </div>
                 )}
@@ -1227,7 +1230,7 @@ export default function FicheDetail({ ficheId }) {
                         data-testid="checkbox-field-check-completed"
                       />
                       <span className={styles.checkboxText}>
-                        L'agent de terrain atteste que l'activité a été tenue par l'organisme désigné.
+                        L\'agent de terrain atteste que l\'activité a été tenue par l\'organisme désigné.
                       </span>
                     </label>
                   </div>
@@ -1249,7 +1252,7 @@ export default function FicheDetail({ ficheId }) {
                 {!fieldCheckCompleted && (
                   <div className={styles.validationNote}>
                     <p className={styles.noteText}>
-                      Vous devez attester que l'activité a été tenue par l'organisme pour pouvoir valider.
+                      Vous devez attester que l\'activité a été tenue par l\'organisme pour pouvoir valider.
                     </p>
                   </div>
                 )}
@@ -1276,7 +1279,7 @@ export default function FicheDetail({ ficheId }) {
                         data-testid="checkbox-final-report-sent"
                       />
                       <span className={styles.checkboxText}>
-                        Le rapport final de l'activité a été envoyé à la FEVES et au Conseil départemental.
+                        Le rapport final de l\'activité a été envoyé à la FEVES et au Conseil départemental.
                       </span>
                     </label>
                   </div>
@@ -1293,7 +1296,7 @@ export default function FicheDetail({ ficheId }) {
                       <span className={styles.checkboxText}>
                         Le solde restant, 30% du Total à savoir <span className={styles.amountInfo}>
                           {fiche.totalAmount ? (fiche.totalAmount * 0.3).toFixed(2) : '0.00'} €
-                        </span> a été versé à l'organisme désigné.
+                        </span> a été versé à l\'organisme désigné.
                       </span>
                     </label>
                   </div>
@@ -1368,13 +1371,13 @@ export default function FicheDetail({ ficheId }) {
                         data-testid="select-evs-cs"
                       >
                         <option value="">-- Choisir une structure --</option>
-                        {epciOrganizations
-                          .filter(org => org.type === 'EVS' || org.type === 'CS')
-                          .map((org) => (
-                            <option key={org.id} value={org.id}>
-                              {org.name} ({org.type})
+                        {Array.isArray(epciOrganizations) && epciOrganizations.length > 0 && (
+                          epciOrganizations.map((org) => (
+                            <option key={org.orgId} value={org.orgId}>
+                              {org.name}
                             </option>
-                          ))}
+                          ))
+                        )}
                       </select>
                     </div>
                   )}
@@ -1386,7 +1389,7 @@ export default function FicheDetail({ ficheId }) {
                     <div className={styles.confirmationText}>
                       <p className={styles.confirmationMessage} data-testid="text-transmission-confirmation">
                         Transmettre cette fiche à la structure : <strong>
-                          {epciOrganizations.find(org => org.id === selectedEvscsId)?.name}
+                          {Array.isArray(epciOrganizations) && epciOrganizations.find(org => org.orgId === selectedEvscsId)?.name}
                         </strong>
                       </p>
                     </div>

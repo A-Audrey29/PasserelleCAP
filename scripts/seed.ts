@@ -1,7 +1,12 @@
+import { fileURLToPath } from 'url';
 import fs from 'fs';
 import path from 'path';
 import { db } from '../server/db.ts';
 import { epcis, organizations } from '../shared/schema.ts';
+
+// Définir __filename et __dirname pour le contexte ESM
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 type CsvRow = { [key: string]: string };
 
@@ -76,6 +81,7 @@ async function main() {
       contact: [o['Adresse'], o['Ville']].filter(Boolean).join(', ') || null,
       epci: o['EPCI'],
       epciId: epciMap.get(o['EPCI'])!,
+      type: 'CS', // <-- AJOUT : Assigner le type 'CS' par défaut
     }))
   );
   console.log(`Seeded ${epcisInserted.length} EPCIs and ${organizationsCsv.length} organizations`);

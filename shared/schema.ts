@@ -42,6 +42,7 @@ export const users = pgTable("users", {
 export const organizations = pgTable("organizations", {
   orgId: varchar("org_id").primaryKey().default(sql`gen_random_uuid()`),
   name: text("name").notNull(),
+  type: orgTypeEnum("type"),
   contact: text("contact"),
   contactName: text("contact_name"),
   contactEmail: text("contact_email"),
