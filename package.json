@@ -11,7 +11,8 @@
     "db:push": "drizzle-kit push",
     "db:generate": "drizzle-kit generate",
     "migrate": "NODE_ENV=development tsx --env-file=.env server/migrate.ts",
-    "patch:db": "NODE_ENV=development tsx --env-file=.env server/patch-type-column.ts"
+    "patch:db": "NODE_ENV=development tsx --env-file=.env server/patch-type-column.ts",
+    "db:create-admin": "NODE_ENV=development tsx --env-file=.env server/create-admin.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",
@@ -45,13 +46,11 @@
     "@radix-ui/react-tooltip": "^1.2.0",
     "@sendgrid/mail": "^8.1.5",
     "@tanstack/react-query": "^5.60.5",
-    "@types/bcryptjs": "^2.4.6",
     "@types/cookie-parser": "^1.4.9",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/memoizee": "^0.4.12",
     "@types/multer": "^2.0.0",
     "@types/nodemailer": "^7.0.1",
-    "bcryptjs": "^3.0.2",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
@@ -93,6 +92,7 @@
   },
   "devDependencies": {
     "@replit/vite-plugin-runtime-error-modal": "^0.0.3",
+    "@types/bcryptjs": "^2.4.6",
     "@types/connect-pg-simple": "^7.0.3",
     "@types/express": "4.17.21",
     "@types/express-session": "^1.18.0",
@@ -104,6 +104,7 @@
     "@types/react-dom": "^18.3.1",
     "@types/ws": "^8.5.13",
     "@vitejs/plugin-react": "^4.3.2",
+    "bcryptjs": "^3.0.2",
     "drizzle-kit": "^0.30.4",
     "esbuild": "^0.25.0",
     "nodemon": "^3.1.10",

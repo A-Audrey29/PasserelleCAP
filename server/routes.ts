@@ -54,8 +54,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post('/api/auth/login', validateRequest(loginSchema), async (req, res) => {
     try {
       const { email, password } = req.validatedData;
-
-      const user = await authenticateUser(email, password);
+      const cleanedEmail = email.replace(/^"|"$/g, '');
+      const user = await authenticateUser(cleanedEmail, password);
       if (!user) {
         return res.status(401).json({ message: 'Email ou mot de passe incorrect' });
       }
