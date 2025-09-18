@@ -1,7 +1,7 @@
 import { Link, useLocation } from 'wouter';
 import { Menu, X, User } from 'lucide-react';
 import { useState } from 'react';
-import { useAuth } from '@/hooks/useAuth.jsx';
+import { useAuth } from '../../hooks/useAuth.tsx';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '@/lib/queryClient';
 import { useToast } from '@/hooks/use-toast';

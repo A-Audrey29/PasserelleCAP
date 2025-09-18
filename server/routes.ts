@@ -1,29 +1,33 @@
-// @ts-nocheck
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import cookieParser from 'cookie-parser';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
-import { storage } from "./storage";
-import { 
-  authenticateUser, 
-  generateToken, 
-  setAuthCookie, 
+import { storage, ConflictError } from "./storage";
+import {
+  authenticateUser,
+  generateToken,
+  setAuthCookie,
   clearAuthCookie,
-  hashPassword 
-} from './auth.js';
-import { requireAuth, requireRole, requireFicheAccess } from './middleware/rbac.js';
-import { auditMiddleware } from './services/auditLogger.js';
-import { transitionFicheState, getValidTransitions } from './services/stateTransitions.js';
-import emailService from './services/emailService.js';
-import { 
-  validateRequest, 
-  loginSchema, 
-  ficheCreationSchema, 
+  hashPassword
+} from './auth';
+import { requireAuth, requireRole, requireFicheAccess } from './middleware/rbac';
+import { auditMiddleware } from './services/auditLogger';
+import { transitionFicheState, getValidTransitions } from './services/stateTransitions';
+import emailService from './services/emailService';
+import { validate } from './middleware/validate';
+import {
+  loginSchema,
+  ficheCreationSchema,
   assignmentSchema,
-  commentSchema
-} from './utils/validation.js';
+  commentSchema,
+  organizationSchema,
+  userProfileUpdateSchema,
+  ficheUpdateSchema,
+} from '../shared/zodSchemas';
+import { adminOnly } from './middleware/adminOnly';
+import type { NewOrganization, NewFiche } from '../shared/schema';
 
 // Ensure uploads directory exists
 const uploadsDir = path.join(process.cwd(), 'uploads');
@@ -39,7 +43,7 @@ const upload = multer({
   },
   fileFilter: (req, file, cb) => {
     const allowedMimes = ['application/pdf', 'image/jpeg', 'image/png', 'image/jpg'];
-    if (allowedMimes.includes(file.mimetype)) {
+    if (allowedMimes.includes(file.mimes)) {
       cb(null, true);
     } else {
       cb(new Error('Type de fichier non autorisé'), false);
@@ -51,11 +55,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.use(cookieParser());
 
   // Auth routes
-  app.post('/api/auth/login', validateRequest(loginSchema), async (req, res) => {
+  app.post('/api/auth/login', validate(loginSchema), async (req, res) => {
     try {
+      // Les données sont maintenant typées grâce au middleware validate
       const { email, password } = req.validatedData;
-      const cleanedEmail = email.replace(/^"|"$/g, '');
-      const user = await authenticateUser(cleanedEmail, password);
+      const user = await authenticateUser(email, password);
       if (!user) {
         return res.status(401).json({ message: 'Email ou mot de passe incorrect' });
       }
@@ -110,22 +114,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Self profile update endpoint
-  app.put('/api/auth/profile', requireAuth, auditMiddleware('update', 'UserProfile'), async (req, res) => {
+  app.put('/api/auth/profile', requireAuth, validate(userProfileUpdateSchema), auditMiddleware('update', 'UserProfile'), async (req, res) => {
     try {
-      const updateData = req.body;
+      const updateData = req.validatedData;
       
-      // Only allow updating specific fields
-      const allowedFields = {
-        structure: updateData.structure,
-        phone: updateData.phone
-      };
-
-      // If password is provided, hash it
-      if (updateData.password) {
-        allowedFields.passwordHash = await hashPassword(updateData.password);
-      }
-      
-      const user = await storage.updateUser(req.user.userId, allowedFields);
+      const user = await storage.updateUser(req.user.userId, updateData);
       if (!user) {
         return res.status(404).json({ message: 'Utilisateur non trouvé' });
       }
@@ -159,17 +152,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         search: search as string
       };
 
-      // Apply role-based filtering
       if (req.ficheAccess.role === 'EMETTEUR') {
         filters.emitterId = req.ficheAccess.userId;
       } else if (req.ficheAccess.role === 'EVS_CS') {
-        // EVS users should only see fiches assigned to their organization
         filters.assignedOrgId = req.ficheAccess.orgId;
       }
 
       const fiches = await storage.getAllFiches(filters);
 
-      // Get related data for each fiche
       const fichesWithDetails = await Promise.all(
         fiches.map(async (fiche) => {
           const [emitter, assignedOrg] = await Promise.all([
@@ -179,20 +169,28 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
           const totalAmount = 0;
 
+          // Assurer que les champs JSON sont correctement parsés.
+          // Le service storage est censé le faire, mais c'est une sécurité.
+          const referentData = typeof fiche.referentData === 'string' ? JSON.parse(fiche.referentData) : fiche.referentData;
+          const familyDetailedData = typeof fiche.familyDetailedData === 'string' ? JSON.parse(fiche.familyDetailedData) : fiche.familyDetailedData;
+          const childrenData = typeof fiche.childrenData === 'string' ? JSON.parse(fiche.childrenData) : fiche.childrenData;
+          const workshopPropositions = typeof fiche.workshopPropositions === 'string' ? JSON.parse(fiche.workshopPropositions) : fiche.workshopPropositions;
+
+
           return {
             ...fiche,
             emitter,
-            assignedOrg,
+            assignedOrg: assignedOrg ? {
+              ...assignedOrg,
+              contactName: assignedOrg.contactName,
+              contactEmail: assignedOrg.contactEmail,
+              contactPhone: assignedOrg.contactPhone
+            } : null,
             totalAmount,
-            // Ensure JSON fields are properly parsed with safe parsing
-            referentData: fiche.referentData && typeof fiche.referentData === 'string' ?
-              (() => { try { return JSON.parse(fiche.referentData); } catch { return null; } })() : fiche.referentData,
-            familyDetailedData: fiche.familyDetailedData && typeof fiche.familyDetailedData === 'string' ?
-              (() => { try { return JSON.parse(fiche.familyDetailedData); } catch { return null; } })() : fiche.familyDetailedData,
-            childrenData: fiche.childrenData && typeof fiche.childrenData === 'string' ?
-              (() => { try { return JSON.parse(fiche.childrenData); } catch { return null; } })() : fiche.childrenData,
-            workshopPropositions: fiche.workshopPropositions && typeof fiche.workshopPropositions === 'string' ?
-              (() => { try { return JSON.parse(fiche.workshopPropositions); } catch { return null; } })() : fiche.workshopPropositions
+            referentData,
+            familyDetailedData,
+            childrenData,
+            workshopPropositions
           };
         })
       );
@@ -213,50 +211,42 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ message: 'Fiche non trouvée' });
       }
 
-      // Check access rights for EVS users
-      if (req.ficheAccess.role === 'EVS_CS') {
-        // EVS users can access fiches assigned to their organization
-        if (fiche.assignedOrgId !== req.ficheAccess.orgId) {
-          return res.status(403).json({ message: 'Accès interdit' });
-        }
+      if (req.ficheAccess.role === 'EVS_CS' && fiche.assignedOrgId !== req.ficheAccess.orgId) {
+        return res.status(403).json({ message: 'Accès interdit' });
       }
 
       if (req.ficheAccess.role === 'EMETTEUR' && fiche.emitterId !== req.ficheAccess.userId) {
         return res.status(403).json({ message: 'Accès interdit' });
       }
 
-      // Get related data
       const [emitter, assignedOrg, comments] = await Promise.all([
         storage.getUser(fiche.emitterId),
         fiche.assignedOrgId ? storage.getOrganization(fiche.assignedOrgId) : null,
         storage.getComments(fiche.id)
       ]);
 
-      // Get comment authors
       const commentsWithAuthors = await Promise.all(
         comments.map(async (comment) => {
           const author = await storage.getUser(comment.authorId);
-          return {
-            ...comment,
-            author
-          };
+          return { ...comment, author };
         })
       );
 
       const ficheDetails = {
         ...fiche,
         emitter,
-        assignedOrg,
+        assignedOrg: assignedOrg ? {
+          ...assignedOrg,
+          contactName: assignedOrg.contactName,
+          contactEmail: assignedOrg.contactEmail,
+          contactPhone: assignedOrg.contactPhone
+        } : null,
         comments: commentsWithAuthors,
-        // Ensure JSON fields are properly parsed with safe parsing
-        referentData: fiche.referentData && typeof fiche.referentData === 'string' ?
-          (() => { try { return JSON.parse(fiche.referentData); } catch { return null; } })() : fiche.referentData,
-        familyDetailedData: fiche.familyDetailedData && typeof fiche.familyDetailedData === 'string' ?
-          (() => { try { return JSON.parse(fiche.familyDetailedData); } catch { return null; } })() : fiche.familyDetailedData,
-        childrenData: fiche.childrenData && typeof fiche.childrenData === 'string' ?
-          (() => { try { return JSON.parse(fiche.childrenData); } catch { return null; } })() : fiche.childrenData,
-        workshopPropositions: fiche.workshopPropositions && typeof fiche.workshopPropositions === 'string' ?
-          (() => { try { return JSON.parse(fiche.workshopPropositions); } catch { return null; } })() : fiche.workshopPropositions,
+        // Assurer que les champs JSON sont correctement parsés.
+        referentData: typeof fiche.referentData === 'string' ? JSON.parse(fiche.referentData) : fiche.referentData,
+        familyDetailedData: typeof fiche.familyDetailedData === 'string' ? JSON.parse(fiche.familyDetailedData) : fiche.familyDetailedData,
+        childrenData: typeof fiche.childrenData === 'string' ? JSON.parse(fiche.childrenData) : fiche.childrenData,
+        workshopPropositions: typeof fiche.workshopPropositions === 'string' ? JSON.parse(fiche.workshopPropositions) : fiche.workshopPropositions,
         validTransitions: getValidTransitions(req.ficheAccess.role, fiche.state)
       };
 
@@ -267,7 +257,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post('/api/fiches', requireAuth, requireRole('ADMIN', 'EMETTEUR', 'RELATIONS_EVS'), validateRequest(ficheCreationSchema), auditMiddleware('create', 'FicheNavette'), async (req, res) => {
+  app.post('/api/fiches', requireAuth, requireRole('ADMIN', 'EMETTEUR', 'RELATIONS_EVS'), validate(ficheCreationSchema), auditMiddleware('create', 'FicheNavette'), async (req, res) => {
+    console.log('ROUTE: POST /api/fiches - Données validées:', req.validatedData);
     try {
       const {
         description,
@@ -279,14 +270,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       } = req.validatedData;
 
 
-      // Generate reference number
       const year = new Date().getFullYear();
       const existingFiches = await storage.getAllFiches();
       const count = existingFiches.filter(f => f.ref.startsWith(`FN-${year}`)).length + 1;
       const ref = `FN-${year}-${count.toString().padStart(3, '0')}`;
 
-      // Create fiche with all detailed data
-      const fiche = await storage.createFiche({
+      const ficheData: NewFiche = {
         ref,
         emitterId: req.user.userId,
         description,
@@ -296,7 +285,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         childrenData: childrenData || null,
         workshopPropositions: workshopPropositions || null,
         familyConsent: familyConsent || false
-      });
+      };
+
+      const fiche = await storage.createFiche(ficheData);
 
       res.status(201).json(fiche);
     } catch (error) {
@@ -305,7 +296,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch('/api/fiches/:id', requireAuth, requireFicheAccess, auditMiddleware('update', 'FicheNavette'), async (req, res) => {
+  app.patch('/api/fiches/:id', requireAuth, requireFicheAccess, validate(ficheUpdateSchema), auditMiddleware('update', 'FicheNavette'), async (req, res) => {
+    console.log('ROUTE: PATCH /api/fiches/:id - Données validées:', req.validatedData);
     try {
       const { id } = req.params;
       const fiche = await storage.getFiche(id);
@@ -314,7 +306,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ message: 'Fiche non trouvée' });
       }
 
-      // Check edit permissions
       if (req.ficheAccess.role === 'EMETTEUR' && fiche.emitterId !== req.ficheAccess.userId) {
         return res.status(403).json({ message: 'Accès interdit' });
       }
@@ -322,29 +313,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (req.ficheAccess.role === 'EMETTEUR' && fiche.state !== 'DRAFT') {
         return res.status(403).json({ message: 'Modification interdite - Fiche déjà envoyée' });
       }
-
-      // Extract the detailed form data from request body
-      const { 
-        description, 
-        referentData, 
-        familyDetailedData, 
-        childrenData, 
-        workshopPropositions,
-        familyConsent,
-        ...otherFields 
-      } = req.body;
-
-      const updateData = {
-        ...otherFields,
-        description,
-        referentData: referentData || null,
-        familyDetailedData: familyDetailedData || null,
-        childrenData: childrenData || null,
-        workshopPropositions: workshopPropositions || null,
-        familyConsent: familyConsent || false
-      };
-
-      const updatedFiche = await storage.updateFiche(id, updateData);
+      
+      const updatedFiche = await storage.updateFiche(id, req.validatedData);
       res.json(updatedFiche);
     } catch (error) {
       console.error('Update fiche error:', error);
@@ -365,7 +335,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post('/api/fiches/:id/assign', requireAuth, requireRole('RELATIONS_EVS'), validateRequest(assignmentSchema), auditMiddleware('assign', 'FicheNavette'), async (req, res) => {
+  app.post('/api/fiches/:id/assign', requireAuth, requireRole('RELATIONS_EVS'), validate(assignmentSchema), auditMiddleware('assign', 'FicheNavette'), async (req, res) => {
     try {
       const { id } = req.params;
       const { assignedOrgId } = req.validatedData;
@@ -389,7 +359,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Delete fiche (admin only)
   app.delete('/api/fiches/:id', requireAuth, requireRole('ADMIN'), auditMiddleware('delete', 'FicheNavette'), async (req, res) => {
     try {
       const { id } = req.params;
@@ -413,7 +382,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const { id } = req.params;
       const comments = await storage.getComments(id);
       
-      // Get authors
       const commentsWithAuthors = await Promise.all(
         comments.map(async (comment) => {
           const author = await storage.getUser(comment.authorId);
@@ -428,7 +396,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post('/api/fiches/:id/comments', requireAuth, requireFicheAccess, validateRequest(commentSchema), auditMiddleware('comment', 'FicheNavette'), async (req, res) => {
+  app.post('/api/fiches/:id/comments', requireAuth, requireFicheAccess, validate(commentSchema), auditMiddleware('comment', 'FicheNavette'), async (req, res) => {
     try {
       const { id } = req.params;
       const { content } = req.validatedData;
@@ -504,14 +472,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Route pour récupérer les organisations par ID d'EPCI
-  // GET /api/organizations/by-epci/:epciId
   app.get('/api/organizations/by-epci/:epciId', requireAuth, async (req, res) => {
     try {
-      const { epciId } = req.params; // Récupère l'epciId depuis les paramètres de l'URL
-      // Utilise la fonction existante du service storage pour filtrer par epciId
-      const orgs = await storage.getOrganizationsByEpci(epciId); 
-      res.json(orgs); // Renvoie la liste des organisations au format JSON
+      const { epciId } = req.params;
+      const orgs = await storage.getOrganizationsByEpci(epciId);
+      res.json(orgs);
     } catch (error) {
       console.error('Erreur lors de la récupération des organisations par EPCI :', error);
       res.status(500).json({ message: 'Erreur interne du serveur lors de la récupération des organisations par EPCI.' });
@@ -521,8 +486,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get('/api/organizations', requireAuth, async (req, res) => {
     try {
       const organizations = await storage.getAllOrganizations();
-
-      res.json(organizations);
+      res.json(organizations.map(org => ({
+        ...org,
+        contactName: org.contactName,
+        contactEmail: org.contactEmail,
+        contactPhone: org.contactPhone
+      })));
     } catch (error) {
       console.error('Get organizations error:', error);
       res.status(500).json({ message: 'Erreur interne du serveur' });
@@ -540,7 +509,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
         workshops = await storage.getAllWorkshops();
       }
 
-      // Get objectives for each workshop
       const workshopsWithObjectives = await Promise.all(
         workshops.map(async (workshop) => {
           const objective = await storage.getWorkshopObjective(workshop.objectiveId);
@@ -566,6 +534,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Admin routes
+  app.post('/api/admin/organizations', requireAuth, adminOnly, validate(organizationSchema), auditMiddleware('create', 'Organization'), async (req, res) => {
+    console.log('ROUTE: POST /api/admin/organizations - Données validées:', req.validatedData);
+    try {
+      const newOrganization = await storage.createOrganization(req.validatedData as NewOrganization);
+      res.status(201).json(newOrganization);
+    } catch (error) {
+      if (error instanceof ConflictError) {
+        return res.status(409).json({ message: error.message });
+      }
+      console.error('Create organization error:', error);
+      res.status(500).json({ message: 'Erreur interne du serveur lors de la création de l\'organisation' });
+    }
+  });
+
   app.get('/api/admin/users', requireAuth, requireRole('ADMIN'), async (req, res) => {
     try {
       const users = await storage.getAllUsers();
@@ -575,276 +557,35 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.status(500).json({ message: 'Erreur interne du serveur' });
     }
   });
-
-  app.post('/api/admin/users', requireAuth, requireRole('ADMIN'), auditMiddleware('create', 'User'), async (req, res) => {
-    try {
-      const { password, ...userData } = req.body;
-
-      if (userData.role === 'EVS_CS') {
-        if (!userData.orgId) {
-          return res.status(400).json({ message: "L'organisation est requise pour le rôle EVS/CS" });
-        }
-        const org = await storage.getOrganization(userData.orgId);
-        if (!org) {
-          return res.status(400).json({ message: "Organisation invalide" });
-        }
-      }
-
-      const passwordHash = await hashPassword(password);
-
-      const user = await storage.createUser({
-        ...userData,
-        passwordHash
-      });
-
-      res.status(201).json(user);
-    } catch (error) {
-      console.error('Create user error:', error);
-      res.status(500).json({ message: 'Erreur interne du serveur' });
-    }
-  });
-
-  // Update user
-  app.put('/api/admin/users/:id', requireAuth, requireRole('ADMIN'), auditMiddleware('update', 'User'), async (req, res) => {
+  
+  // New PATCH route for updating an organization by ID
+  app.patch('/api/admin/organizations/:id', requireAuth, adminOnly, validate(organizationSchema.partial()), auditMiddleware('update', 'Organization'), async (req, res) => {
+    console.log('ROUTE: PATCH /api/admin/organizations/:id - Données validées:', req.validatedData);
     try {
       const { id } = req.params;
-      const updateData = req.body;
-
-      const existing = await storage.getUser(id);
-      if (!existing) {
-        return res.status(404).json({ message: 'Utilisateur non trouvé' });
+      // req.validatedData contient les données validées du formulaire, y compris les champs de contact.
+      const updatedOrganization = await storage.updateOrganization(id, req.validatedData);
+      if (!updatedOrganization) {
+        return res.status(404).json({ message: 'Organisation non trouvée' });
       }
-
-      // If password is provided, hash it
-      if (updateData.password) {
-        updateData.passwordHash = await hashPassword(updateData.password);
-        delete updateData.password;
-      }
-
-      const finalRole = updateData.role || existing.role;
-      const finalOrgId = updateData.orgId !== undefined ? updateData.orgId : existing.orgId;
-
-      if (finalRole === 'EVS_CS') {
-        if (!finalOrgId) {
-          return res.status(400).json({ message: "L'organisation est requise pour le rôle EVS/CS" });
-        }
-        const org = await storage.getOrganization(finalOrgId);
-        if (!org) {
-          return res.status(400).json({ message: "Organisation invalide" });
-        }
-        updateData.orgId = finalOrgId;
-      } else if (updateData.role && updateData.role !== 'EVS_CS') {
-        updateData.orgId = null;
-      }
-
-      const user = await storage.updateUser(id, updateData);
-
-      res.json(user);
+      res.json(updatedOrganization);
     } catch (error) {
-      console.error('Update user error:', error);
-      res.status(500).json({ message: 'Erreur interne du serveur' });
+      console.error('Update organization error:', error);
+      res.status(500).json({ message: 'Erreur interne du serveur lors de la mise à jour de l\'organisation' });
     }
   });
-
-  // Toggle user activation
-  app.patch('/api/admin/users/:id/activate', requireAuth, requireRole('ADMIN'), auditMiddleware('activate', 'User'), async (req, res) => {
+  
+  // New DELETE route for deleting an organization by ID
+  app.delete('/api/admin/organizations/:id', requireAuth, adminOnly, auditMiddleware('delete', 'Organization'), async (req, res) => {
     try {
       const { id } = req.params;
-      const { isActive } = req.body;
-      
-      const user = await storage.updateUser(id, { isActive });
-      if (!user) {
-        return res.status(404).json({ message: 'Utilisateur non trouvé' });
+      const deleted = await storage.deleteOrganization(id);
+      if (!deleted) {
+        return res.status(404).json({ message: 'Organisation non trouvée' });
       }
-
-      res.json({ message: `Utilisateur ${isActive ? 'activé' : 'désactivé'} avec succès`, user });
+      res.json({ message: 'Organisation supprimée avec succès' });
     } catch (error) {
-      console.error('Toggle user activation error:', error);
-      res.status(500).json({ message: 'Erreur interne du serveur' });
-    }
-  });
-
-  // Get user by ID
-  app.get('/api/admin/users/:id', requireAuth, requireRole('ADMIN'), async (req, res) => {
-    try {
-      const { id } = req.params;
-      const user = await storage.getUser(id);
-      
-      if (!user) {
-        return res.status(404).json({ message: 'Utilisateur non trouvé' });
-      }
-
-      res.json(user);
-    } catch (error) {
-      console.error('Get user error:', error);
-      res.status(500).json({ message: 'Erreur interne du serveur' });
-    }
-  });
-
-  // Reset user password
-  app.post('/api/admin/users/:id/reset-password', requireAuth, requireRole('ADMIN'), auditMiddleware('reset_password', 'User'), async (req, res) => {
-    try {
-      const { id } = req.params;
-      const { newPassword } = req.body;
-      
-      if (!newPassword) {
-        return res.status(400).json({ message: 'Nouveau mot de passe requis' });
-      }
-      
-      const passwordHash = await hashPassword(newPassword);
-      const user = await storage.updateUser(id, { passwordHash });
-      
-      if (!user) {
-        return res.status(404).json({ message: 'Utilisateur non trouvé' });
-      }
-
-      res.json({ message: 'Mot de passe réinitialisé avec succès' });
-    } catch (error) {
-      console.error('Reset password error:', error);
-      res.status(500).json({ message: 'Erreur interne du serveur' });
-    }
-  });
-
-  // Audit logs
-  app.get('/api/audit', requireAuth, async (req, res) => {
-    try {
-      const { entity, entityId } = req.query;
-      const logs = await storage.getAuditLogs(entityId as string, entity as string);
-      
-      // Get actors
-      const logsWithActors = await Promise.all(
-        logs.map(async (log) => {
-          const actor = log.actorId ? await storage.getUser(log.actorId) : null;
-          return { ...log, actor };
-        })
-      );
-
-      res.json(logsWithActors);
-    } catch (error) {
-      console.error('Get audit logs error:', error);
-      res.status(500).json({ message: 'Erreur interne du serveur' });
-    }
-  });
-
-  // Notification endpoints for EPCI workflow
-  app.post('/api/notifications/evs-assignment', requireAuth, requireRole('RELATIONS_EVS'), async (req, res) => {
-    try {
-      const { ficheId, orgId, orgName, contactEmail, contactName } = req.body;
-      
-      // Log notification details
-      console.log('EVS Assignment Notification:', {
-        ficheId,
-        orgId,
-        orgName,
-        contactEmail,
-        contactName
-      });
-
-      // Send actual email
-      const emailResult = await emailService.sendEvsAssignmentNotification({
-        contactEmail,
-        contactName,
-        orgName,
-        ficheId
-      });
-
-      // Create audit log for notification
-      await storage.createAuditLog({
-        action: 'email_notification',
-        entity: 'FicheNavette',
-        entityId: ficheId,
-        actorId: req.user.userId,
-        meta: {
-          notificationType: 'evs_assignment',
-          recipientEmail: contactEmail,
-          recipientName: contactName,
-          orgId,
-          orgName,
-          emailSuccess: emailResult.success,
-          messageId: emailResult.messageId
-        }
-      });
-
-      if (emailResult.success) {
-        res.json({ success: true, message: 'Notification envoyée par email' });
-      } else {
-        res.status(500).json({ success: false, message: 'Erreur lors de l\'envoi de l\'email', error: emailResult.error });
-      }
-    } catch (error) {
-      console.error('EVS assignment notification error:', error);
-      res.status(500).json({ message: 'Erreur lors de l\'envoi de la notification' });
-    }
-  });
-
-  app.post('/api/notifications/emitter-return', requireAuth, requireRole('RELATIONS_EVS'), async (req, res) => {
-    try {
-      const { ficheId, emitterEmail, emitterName, reason } = req.body;
-      
-      // Log notification details
-      console.log('Emitter Return Notification:', {
-        ficheId,
-        emitterEmail,
-        emitterName,
-        reason
-      });
-
-      // Send actual email
-      const emailResult = await emailService.sendEmitterReturnNotification({
-        emitterEmail,
-        emitterName,
-        ficheId,
-        reason
-      });
-
-      // Create audit log for notification
-      await storage.createAuditLog({
-        action: 'email_notification',
-        entity: 'FicheNavette',
-        entityId: ficheId,
-        actorId: req.user.userId,
-        meta: {
-          notificationType: 'emitter_return',
-          recipientEmail: emitterEmail,
-          recipientName: emitterName,
-          reason,
-          emailSuccess: emailResult.success,
-          messageId: emailResult.messageId
-        }
-      });
-
-      if (emailResult.success) {
-        res.json({ success: true, message: 'Notification envoyée par email' });
-      } else {
-        res.status(500).json({ success: false, message: 'Erreur lors de l\'envoi de l\'email', error: emailResult.error });
-      }
-    } catch (error) {
-      console.error('Emitter return notification error:', error);
-      res.status(500).json({ message: 'Erreur lors de l\'envoi de la notification' });
-    }
-  });
-
-  // Dashboard stats
-  app.get('/api/dashboard/stats', requireAuth, async (req, res) => {
-    try {
-      const allFiches = await storage.getAllFiches();
-      
-      // Calculate basic stats
-      const activeFiches = allFiches.filter(f => !['CLOSED', 'ARCHIVED'].includes(f.state)).length;
-      const pendingAssignment = allFiches.filter(f => f.state === 'SUBMITTED_TO_FEVES').length;
-
-      // Calculate total budget from workshops (not implemented, default 0)
-      let totalBudget = 0;
-
-      const stats = {
-        activeFiches,
-        pendingAssignment,
-        familiesHelped: allFiches.length,
-        totalBudget
-      };
-
-      res.json(stats);
-    } catch (error) {
-      console.error('Get stats error:', error);
+      console.error('Delete organization error:', error);
       res.status(500).json({ message: 'Erreur interne du serveur' });
     }
   });

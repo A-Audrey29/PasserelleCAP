@@ -1,5 +1,16 @@
 /* Input Component Styles - CSS Modules */
 
+.inputGroup {
+  margin-bottom: 1rem;
+}
+
+.inputGroup label {
+  display: block;
+  margin-bottom: 0.5rem;
+  font-size: 0.875rem;
+  color: var(--color-text-secondary); /* Assuming a variable for secondary text color */
+}
+
 .input {
   width: 100%;
   padding: 0.5rem 0.75rem;

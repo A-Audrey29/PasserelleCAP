@@ -25,6 +25,7 @@ import { Card, CardContent } from '@/components/common/Card';
 import { hasPermission, ACTIONS } from '@/utils/permissions';
 import { formatDate } from '@/utils/formatters';
 import UserForm from '@/components/Admin/UserForm';
+import OrganizationForm from '@/components/Admin/OrganizationForm';
 import PasswordResetModal from '@/components/Admin/PasswordResetModal';
 import styles from './Administration.module.css';
 
@@ -53,6 +54,7 @@ export default function Administration() {
   const [roleFilter, setRoleFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [showCreateForm, setShowCreateForm] = useState(false);
+  const [showCreateOrgForm, setShowCreateOrgForm] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
   const [resetPasswordUser, setResetPasswordUser] = useState(null);
 
@@ -149,6 +151,14 @@ export default function Administration() {
             >
               <UserPlus className={styles.buttonIcon} />
               Nouvel utilisateur
+            </Button>
+            <Button 
+              className="_button_1c1gx_3 _buttonPrimary_1c1gx_24 _buttonDefault_1c1gx_44 _createButton_riwoj_82 text-[#3b4b61]"
+              onClick={() => setShowCreateOrgForm(true)}
+              data-testid="button-create-organization"
+            >
+              <Building className={styles.buttonIcon} />
+              Nouvelle structure
             </Button>
           </div>
         </div>
@@ -341,6 +351,17 @@ export default function Administration() {
             onClose={() => setResetPasswordUser(null)}
             onSuccess={() => {
               // Password reset successful
+            }}
+          />
+        )}
+
+        {/* Organization Form Modal */}
+        {showCreateOrgForm && (
+          <OrganizationForm
+            onClose={() => setShowCreateOrgForm(false)}
+            onSuccess={() => {
+              // Optionally refresh organizations list if one is displayed on this page
+              // queryClient.invalidateQueries(['/api/organizations']);
             }}
           />
         )}

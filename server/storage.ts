@@ -1,321 +1,200 @@
-import {
-  roleEnum, // Ajout de l'import pour le type ENUM des rôles
-  epcis, users, organizations, workshopObjectives, workshops,
-  ficheNavettes, auditLogs, comments,
-  type Epci, type InsertEpci, type User, type InsertUser, type Organization,
-  type InsertOrganization, type WorkshopObjective, type InsertWorkshopObjective, type Workshop, type InsertWorkshop,
-  type FicheNavette, type InsertFicheNavette,
-  type AuditLog, type InsertAuditLog, type Comment, type InsertComment
-} from "@shared/schema";
-import { db } from "./db";
-import { eq, and, or, desc, asc, like } from "drizzle-orm";
+import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { Pool } from 'pg';
+import * as schema from '../shared/schema';
+import { eq, ilike, or, and, asc } from 'drizzle-orm';import type {
+  NewOrganization,
+  NewFiche,
+  InsertComment,
+  User,
+  Organization,
+  Fiche,
+  Comment,
+  Epci,
+  Workshop,
+  WorkshopObjective
+} from '../shared/schema';
 
-export interface IStorage {
-  // EPCIs
-  getAllEpcis(): Promise<Epci[]>;
-  getEpci(id: string): Promise<Epci | undefined>;
-  createEpci(epci: InsertEpci): Promise<Epci>;
-  updateEpci(id: string, epci: Partial<InsertEpci>): Promise<Epci>;
-  deleteEpci(id: string): Promise<void>;
-
-  // Users
-  getUser(id: string): Promise<User | undefined>;
-  getUserByEmail(email: string): Promise<User | undefined>;
-  createUser(user: InsertUser): Promise<User>;
-  updateUser(id: string, user: Partial<InsertUser>): Promise<User>;
-  getAllUsers(): Promise<User[]>;
-  deleteUser(id: string): Promise<void>;
-
-  // Organizations
-  getAllOrganizations(): Promise<Organization[]>;
-  getOrganization(id: string): Promise<Organization | undefined>;
-  getOrganizationsByEpci(epciId: string): Promise<Organization[]>;
-  createOrganization(org: InsertOrganization): Promise<Organization>;
-  updateOrganization(id: string, org: Partial<InsertOrganization>): Promise<Organization>;
-  deleteOrganization(id: string): Promise<void>;
-
-  // Workshop Objectives
-  getAllWorkshopObjectives(): Promise<WorkshopObjective[]>;
-  getWorkshopObjective(id: string): Promise<WorkshopObjective | undefined>;
-  createWorkshopObjective(objective: InsertWorkshopObjective): Promise<WorkshopObjective>;
-  updateWorkshopObjective(id: string, objective: Partial<InsertWorkshopObjective>): Promise<WorkshopObjective>;
-  deleteWorkshopObjective(id: string): Promise<void>;
-
-  // Workshops
-  getAllWorkshops(): Promise<Workshop[]>;
-  getWorkshop(id: string): Promise<Workshop | undefined>;
-  getWorkshopsByObjective(objectiveId: string): Promise<Workshop[]>;
-  createWorkshop(workshop: InsertWorkshop): Promise<Workshop>;
-  updateWorkshop(id: string, workshop: Partial<InsertWorkshop>): Promise<Workshop>;
-  deleteWorkshop(id: string): Promise<void>;
-
-  // Fiche Navettes
-  getAllFiches(filters?: {
-    state?: string;
-    assignedOrgId?: string;
-    emitterId?: string;
-    evsUserId?: string;
-    search?: string;
-  }): Promise<FicheNavette[]>;
-  getFiche(id: string): Promise<FicheNavette | undefined>;
-  createFiche(fiche: InsertFicheNavette): Promise<FicheNavette>;
-  updateFiche(id: string, fiche: Partial<InsertFicheNavette>): Promise<FicheNavette>;
-  deleteFiche(id: string): Promise<void>;
-
-  // Audit Logs
-  getAuditLogs(entityId?: string, entity?: string): Promise<AuditLog[]>;
-  createAuditLog(log: InsertAuditLog): Promise<AuditLog>;
-
-  // Comments
-  getComments(ficheId: string): Promise<Comment[]>;
-  createComment(comment: InsertComment): Promise<Comment>;
-  deleteComment(id: string): Promise<void>;
+export class ConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ConflictError';
+  }
 }
 
-export class DatabaseStorage implements IStorage {
-  // EPCIs
-  async getAllEpcis(): Promise<Epci[]> {
-    return await db.select().from(epcis).orderBy(asc(epcis.name));
+class StorageService {
+  private db: NodePgDatabase<typeof schema>;
+  private pool: Pool;
+
+  constructor(connectionString: string) {
+    this.pool = new Pool({ connectionString });
+    this.db = drizzle(this.pool, { schema });
   }
 
-  async getEpci(id: string): Promise<Epci | undefined> {
-    const [epci] = await db.select().from(epcis).where(eq(epcis.id, id));
-    return epci || undefined;
+  async close() {
+    await this.pool.end();
   }
 
-  async createEpci(insertEpci: InsertEpci): Promise<Epci> {
-    const [epci] = await db.insert(epcis).values(insertEpci).returning();
-    return epci;
-  }
-
-  async updateEpci(id: string, insertEpci: Partial<InsertEpci>): Promise<Epci> {
-    const [epci] = await db.update(epcis).set(insertEpci).where(eq(epcis.id, id)).returning();
-    return epci;
-  }
-
-  async deleteEpci(id: string): Promise<void> {
-    await db.delete(epcis).where(eq(epcis.id, id));
-  }
-
-  // Users
+  // User methods
   async getUser(id: string): Promise<User | undefined> {
-    const [user] = await db.select().from(users).where(eq(users.id, id));
-    return user || undefined;
+    return this.db.query.users.findFirst({
+      where: eq(schema.users.id, id),
+    });
   }
 
   async getUserByEmail(email: string): Promise<User | undefined> {
-    const [user] = await db.select().from(users).where(eq(users.email, email));
-    return user || undefined;
-  }
-
-  async createUser(insertUser: InsertUser): Promise<User> {
-    const [user] = await db.insert(users).values(insertUser).returning();
-    return user;
-  }
-
-  async updateUser(id: string, insertUser: Partial<InsertUser>): Promise<User> {
-    const [user] = await db.update(users).set({ ...insertUser, updatedAt: new Date() }).where(eq(users.id, id)).returning();
-    return user;
+    return this.db.query.users.findFirst({
+      where: eq(schema.users.email, email),
+    });
   }
 
   async getAllUsers(): Promise<User[]> {
-    return await db.select().from(users).orderBy(asc(users.lastName));
+    return this.db.query.users.findMany();
   }
 
-  /**
-   * Récupère les utilisateurs par rôle de manière type-safe.
-   * @param role Le rôle à rechercher (doit être une des valeurs de l'énumération).
-   * @returns Une promesse résolue avec un tableau d'utilisateurs.
-   */
-  async getUsersByRole(role: (typeof roleEnum.enumValues)[number]): Promise<User[]> {
-    // La requête est maintenant type-safe, sans l'assertion 'as any'.
-    // Drizzle peut ainsi construire la bonne requête SQL pour interroger la colonne ENUM.
-    const result = await db.select().from(users).where(eq(users.role, role));
+ async createUser(user: { email: string; passwordHash: string; firstName: string; lastName: string; role: string }): Promise<User> {
+  const result = await this.db.insert(schema.users).values(user).returning();
+  return result[0]; // Prendre le premier élément du tableau retourné
+}
+
+  async updateUser(id: string, updateData: Partial<User>): Promise<User | undefined> {
+    const [result] = await this.db.update(schema.users).set(updateData).where(eq(schema.users.id, id)).returning();
     return result;
   }
 
-  async deleteUser(id: string): Promise<void> {
-    await db.delete(users).where(eq(users.id, id));
-  }
-
-
-  // Organizations
-  async getAllOrganizations(): Promise<Organization[]> {
-    return await db.select().from(organizations).orderBy(asc(organizations.name));
-  }
-
-    async getOrganization(id: string): Promise<Organization | undefined> {
-      const [org] = await db.select().from(organizations).where(eq(organizations.orgId, id));
-      return org || undefined;
+  // Organization methods
+  async createOrganization(organization: NewOrganization): Promise<Organization> {
+    console.log('CREATE ORGANIZATION - Données reçues :', organization);
+    const existing = await this.db.query.organizations.findFirst({
+      where: eq(schema.organizations.name, organization.name)
+    });
+    if (existing) {
+      throw new ConflictError('Cette organisation existe déjà.');
     }
+    const [result] = await this.db.insert(schema.organizations).values(organization).returning();
+    console.log('CREATE ORGANIZATION - Résultat de la BDD :', result);
+    return result;
+  }
+
+  async getOrganization(id: string): Promise<Organization | undefined> {
+    return this.db.query.organizations.findFirst({
+      where: eq(schema.organizations.id, id),
+    });
+  }
+
+  async getAllOrganizations(): Promise<Organization[]> {
+    return this.db.query.organizations.findMany();
+  }
 
   async getOrganizationsByEpci(epciId: string): Promise<Organization[]> {
-    console.log(`[DEBUG] getOrganizationsByEpci - Reçu epciId: ${epciId}`);
-    const orgs = await db.select({
-        orgId: organizations.orgId,
-        name: organizations.name,
-        contact: organizations.contact,
-        contactName: organizations.contactName,
-        contactEmail: organizations.contactEmail,
-        contactPhone: organizations.contactPhone,
-        epci: organizations.epci,
-        epciId: organizations.epciId,
-        createdAt: organizations.createdAt,
-    }).from(organizations).where(eq(organizations.epciId, epciId)).orderBy(asc(organizations.name));
-    console.log(`[DEBUG] Organisations trouvées pour ${epciId} : ${orgs.length}`);
-    return orgs as any;
+    return this.db.query.organizations.findMany({
+      where: eq(schema.organizations.epciId, epciId),
+    });
+  }
+  
+  // Correction de la logique de mise à jour de l'organisation
+  // La logique est correcte. Les erreurs proviennent du manque de synchronisation
+  // avec le schéma de validation Zod.
+  async updateOrganization(id: string, updateData: Partial<NewOrganization>): Promise<Organization | undefined> {
+    console.log('UPDATE ORGANIZATION - ID reçu :', id);
+    console.log('UPDATE ORGANIZATION - Données reçues :', updateData);
+    const [result] = await this.db.update(schema.organizations).set(updateData).where(eq(schema.organizations.id, id)).returning();
+    console.log('UPDATE ORGANIZATION - Résultat de la BDD :', result);
+    return result;
   }
 
-  async createOrganization(insertOrg: InsertOrganization): Promise<Organization> {
-    const [org] = await db.insert(organizations).values(insertOrg).returning();
-    return org;
+  async deleteOrganization(id: string): Promise<boolean> {
+    const result = await this.db.delete(schema.organizations).where(eq(schema.organizations.id, id));
+    return (result.rowCount || 0) > 0;
   }
 
-    async updateOrganization(id: string, insertOrg: Partial<InsertOrganization>): Promise<Organization> {
-      const [org] = await db.update(organizations).set(insertOrg).where(eq(organizations.orgId, id)).returning();
-      return org;
+
+  // EPCI methods
+  async getAllEpcis(): Promise<Epci[]> {
+    return this.db.query.epcis.findMany();
+  }
+
+  // Fiche methods
+  async getAllFiches(filters: { state?: string; assignedOrgId?: string; search?: string; emitterId?: string }): Promise<Fiche[]> {
+    const whereClause = [];
+    if (filters.state) {
+      whereClause.push(eq(schema.fiches.state, filters.state as (typeof schema.ficheStatesEnum)[number]));
+    }
+    if (filters.assignedOrgId) {
+      whereClause.push(eq(schema.fiches.assignedOrgId, filters.assignedOrgId));
+    }
+    if (filters.emitterId) {
+      whereClause.push(eq(schema.fiches.emitterId, filters.emitterId));
+    }
+    if (filters.search) {
+      whereClause.push(or(
+        ilike(schema.fiches.ref, `%${filters.search}%`),
+        ilike(schema.fiches.description, `%${filters.search}%`)
+      ));
     }
 
-    async deleteOrganization(id: string): Promise<void> {
-      await db.delete(organizations).where(eq(organizations.orgId, id));
-    }
+    return this.db.query.fiches.findMany({
+      where: whereClause.length ? and(...whereClause) : undefined,
+      orderBy: (fiches, { desc }) => [desc(fiches.createdAt)],
+    });
+  }
 
-  // Workshop Objectives
+  async getFiche(id: string): Promise<Fiche | undefined> {
+    return this.db.query.fiches.findFirst({
+      where: eq(schema.fiches.id, id),
+    });
+  }
+
+  async createFiche(ficheData: NewFiche): Promise<Fiche> {
+    const [result] = await this.db.insert(schema.fiches).values(ficheData).returning();
+    return result;
+  }
+  
+  async updateFiche(id: string, updateData: Partial<Fiche>): Promise<Fiche | undefined> {
+    const [result] = await this.db.update(schema.fiches).set(updateData).where(eq(schema.fiches.id, id)).returning();
+    return result;
+  }
+
+  async deleteFiche(id: string): Promise<boolean> {
+    const result = await this.db.delete(schema.fiches).where(eq(schema.fiches.id, id));
+    return (result.rowCount || 0) > 0;
+  }
+
+  // Comment methods
+  async getComments(ficheId: string): Promise<Comment[]> {
+    return this.db.query.comments.findMany({
+      where: eq(schema.comments.ficheId, ficheId),
+      orderBy: (comments, { asc }) => [asc(comments.createdAt)],
+    });
+  }
+
+  async createComment(commentData: InsertComment): Promise<Comment> {
+    const [result] = await this.db.insert(schema.comments).values(commentData).returning();
+    return result;
+  }
+
+  // Workshop methods
+async getAllWorkshops(): Promise<Workshop[]> {
+  return this.db.query.workshops.findMany({
+    orderBy: (workshops, { asc }) => [asc(workshops.name)],
+  });
+}
+
+
+  async getWorkshopsByObjective(objectiveId: string): Promise<Workshop[]> {
+    return this.db.query.workshops.findMany({
+      where: eq(schema.workshops.objectiveId, objectiveId),
+    });
+  }
+
   async getAllWorkshopObjectives(): Promise<WorkshopObjective[]> {
-    return await db.select().from(workshopObjectives).orderBy(asc(workshopObjectives.order));
+    return this.db.query.workshopObjectives.findMany();
   }
 
   async getWorkshopObjective(id: string): Promise<WorkshopObjective | undefined> {
-    const [objective] = await db.select().from(workshopObjectives).where(eq(workshopObjectives.id, id));
-    return objective || undefined;
-  }
-
-  async createWorkshopObjective(insertObjective: InsertWorkshopObjective): Promise<WorkshopObjective> {
-    const [objective] = await db.insert(workshopObjectives).values(insertObjective).returning();
-    return objective;
-  }
-
-  async updateWorkshopObjective(id: string, insertObjective: Partial<InsertWorkshopObjective>): Promise<WorkshopObjective> {
-    const [objective] = await db.update(workshopObjectives).set(insertObjective).where(eq(workshopObjectives.id, id)).returning();
-    return objective;
-  }
-
-  async deleteWorkshopObjective(id: string): Promise<void> {
-    await db.delete(workshopObjectives).where(eq(workshopObjectives.id, id));
-  }
-
-  // Workshops
-  async getAllWorkshops(): Promise<Workshop[]> {
-    return await db.select().from(workshops).orderBy(asc(workshops.name));
-  }
-
-  async getWorkshop(id: string): Promise<Workshop | undefined> {
-    const [workshop] = await db.select().from(workshops).where(eq(workshops.id, id));
-    return workshop || undefined;
-  }
-
-  async getWorkshopsByObjective(objectiveId: string): Promise<Workshop[]> {
-    return await db.select().from(workshops).where(eq(workshops.objectiveId, objectiveId));
-  }
-
-    async createWorkshop(insertWorkshop: InsertWorkshop): Promise<Workshop> {
-      const [workshop] = await db.insert(workshops).values(insertWorkshop).returning();
-      return workshop;
-    }
-
-  async updateWorkshop(id: string, insertWorkshop: Partial<InsertWorkshop>): Promise<Workshop> {
-    const [workshop] = await db.update(workshops).set(insertWorkshop).where(eq(workshops.id, id)).returning();
-    return workshop;
-  }
-
-  async deleteWorkshop(id: string): Promise<void> {
-    await db.delete(workshops).where(eq(workshops.id, id));
-  }
-
-  // Fiche Navettes
-  async getAllFiches(filters?: {
-    state?: string;
-    assignedOrgId?: string;
-    emitterId?: string;
-    evsUserId?: string;
-    search?: string;
-  }): Promise<FicheNavette[]> {
-    let query: any = db.select().from(ficheNavettes);
-    
-    const conditions = [];
-    if (filters?.state) conditions.push(eq(ficheNavettes.state, filters.state as any));
-    if (filters?.assignedOrgId) conditions.push(eq(ficheNavettes.assignedOrgId, filters.assignedOrgId));
-    if (filters?.emitterId) conditions.push(eq(ficheNavettes.emitterId, filters.emitterId));
-    if (filters?.evsUserId) {
-      // Filtering by EVS user is currently not implemented since organizations do not track user assignments
-    }
-    if (filters?.search) {
-      conditions.push(
-        or(
-          like(ficheNavettes.ref, `%${filters.search}%`),
-          like(ficheNavettes.description, `%${filters.search}%`)
-        )
-      );
-    }
-
-    if (conditions.length > 0) {
-      query = query.where(and(...conditions));
-    }
-
-    return await query.orderBy(desc(ficheNavettes.createdAt));
-  }
-
-  async getFiche(id: string): Promise<FicheNavette | undefined> {
-    const [fiche] = await db.select().from(ficheNavettes).where(eq(ficheNavettes.id, id));
-    return fiche || undefined;
-  }
-
-  async createFiche(insertFiche: InsertFicheNavette): Promise<FicheNavette> {
-    const [fiche] = await db.insert(ficheNavettes).values(insertFiche).returning();
-    return fiche;
-  }
-
-  async updateFiche(id: string, insertFiche: Partial<InsertFicheNavette>): Promise<FicheNavette> {
-    const [fiche] = await db.update(ficheNavettes).set({ ...insertFiche, updatedAt: new Date() }).where(eq(ficheNavettes.id, id)).returning();
-    return fiche;
-  }
-
-  async deleteFiche(id: string): Promise<void> {
-    await db.delete(ficheNavettes).where(eq(ficheNavettes.id, id));
-  }
-  // Audit Logs
-  async getAuditLogs(entityId?: string, entity?: string): Promise<AuditLog[]> {
-      let query: any = db.select().from(auditLogs);
-    
-    const conditions = [];
-    if (entityId) conditions.push(eq(auditLogs.entityId, entityId));
-    if (entity) conditions.push(eq(auditLogs.entity, entity));
-
-    if (conditions.length > 0) {
-      query = query.where(and(...conditions));
-    }
-
-    return await query.orderBy(desc(auditLogs.createdAt));
-  }
-
-  async createAuditLog(insertLog: InsertAuditLog): Promise<AuditLog> {
-    const [log] = await db.insert(auditLogs).values(insertLog).returning();
-    return log;
-  }
-
-  // Comments
-  async getComments(ficheId: string): Promise<Comment[]> {
-    return await db.select().from(comments).where(eq(comments.ficheId, ficheId)).orderBy(asc(comments.createdAt));
-  }
-
-  async createComment(insertComment: InsertComment): Promise<Comment> {
-    const [comment] = await db.insert(comments).values(insertComment).returning();
-    return comment;
-  }
-
-  async deleteComment(id: string): Promise<void> {
-    await db.delete(comments).where(eq(comments.id, id));
+    return this.db.query.workshopObjectives.findFirst({
+      where: eq(schema.workshopObjectives.id, id),
+    });
   }
 }
 
-export const storage = new DatabaseStorage();
+export const storage = new StorageService(process.env.DATABASE_URL || 'postgresql://user:password@localhost:5432/db');
